@@ -21,10 +21,10 @@ export class DuelStore {
       const observation=s.publicHandObservation;
       if(observation&&s.counts.opponentHand!==null){
         // Unrelated field/turn animations must not toggle hand certainty.
-        const signature=JSON.stringify([s.counts.opponentHand,[...observation.cards].sort((a,b)=>a-b),observation.changes,s.opponentSetSlots,observation.drawState]);
+        const signature=JSON.stringify([s.counts.opponentHand,[...observation.cards].sort((a,b)=>a-b),observation.changes,s.opponentSetSlots,observation.drawState,observation.talentsResolution]);
         const publicHandBusy=!!s.busy&&signature!==this.handSignature;
         this.handSignature=signature;
-        const publicHandEvents=this.publicHands.update(s.session,s.logLength,s.counts.opponentHand,observation.cards,observation.changes,s.timestamp,!publicHandBusy,s.opponentSetSlots,this.catalog,!s.busy,observation.drawState);
+        const publicHandEvents=this.publicHands.update(s.session,s.logLength,s.counts.opponentHand,observation.cards,observation.changes,s.timestamp,!publicHandBusy,s.opponentSetSlots,this.catalog,!s.busy,observation.drawState,observation.talentsResolution);
         s={...s,publicHandBusy:publicHandBusy||this.publicHands.pending,publicHandEvents};
       }
       if(s.publicHandEvents)this.publicHandMemory=this.publicHands.pending?{...s,counts:{...s.counts,opponentHand:this.publicHands.committedHandCount}}:s;
@@ -82,15 +82,21 @@ export class DuelStore {
   view(now=Date.now()){
     const s=this.snapshot;const counts={...(s?.counts??emptyCounts()),...this.overrides};
     const monsters=this.monsterOverride??s?.monsters??[];
-    const stale=!s||now-s.timestamp>2000||s.status==='error'||this.paused||!!this.error;
+    const age=s ? now-s.timestamp : NaN;
+    const fresh=age>=0 && age<=2000;
+    const stale=!fresh || s?.status==='error' || this.paused || !!this.error;
     let inventory:Inventory={extra:[],banished:[],quality:'unknown',reasons:['请先确认本次牌组']};
     if(this.deck&&s?.status==='duel'&&this.boundSession===s.session)inventory=rebuildInventory(this.deck,s,this.checkpoint);
     const missing=!!this.deck&&Object.keys(this.deck.extra).some(id=>!this.catalog[Number(id)]);
     const blocked=stale||s?.status!=='duel'||missing||this.boundSession!==s?.session||!!s?.busy;
     const result=blocked?{status:'uncertain' as const,plans:[],reason:this.error||(this.paused?'读取已暂停':stale?'数据过期，等待更新':s?.status==='waiting'?'等待 MD 启动':s?.status!=='duel'?'等待进入对局':missing?'卡片属性尚未获取完整':this.boundSession!==s?.session?'请确认本次使用的牌组':'场面处理中，等待稳定')}:solve(counts,monsters,inventory,this.catalog);
     const handSnapshot=this.publicHandMemory??s;
-    const backrow={publicSlots:this.overlayMemory?.opponentPublicSlots??[],count:this.overlayMemory?this.publicHands.setCards().length:null,cards:this.publicHands.setCards(),uncertain:stale||!s?.publicHandObservation||!!s.publicHandBusy||s.opponentSetSlots===undefined};
-    const publicDeckTop=s?.status==='duel'&&!stale&&s.publicHandObservation?this.publicHands.knownDeckTop:null;
+    const currentObservation=s?.status==='duel' && !!s.session && !!s.publicHandObservation
+      && s.counts.opponentHand!==null && !this.publicHands.pending;
+    const setCards=this.publicHands.setCards();
+    const backrow={publicSlots:this.overlayMemory?.opponentPublicSlots??[],count:this.overlayMemory?setCards.length:null,
+      cards:setCards,uncertain:stale||!currentObservation||!!s?.publicHandBusy||s?.opponentSetSlots===undefined};
+    const publicDeckTop=currentObservation&&!stale?this.publicHands.knownDeckTop:null;
     return {snapshot:s,overlaySnapshot:this.overlayMemory,deck:this.deck,counts,total:countTotal(counts),monsters,inventory,result,backrow,publicDeckTop,publicHand:publicHand(handSnapshot,stale||handSnapshot!==s,this.catalog),stale,paused:this.paused,manual:Object.keys(this.overrides).length>0||!!this.monsterOverride||!!this.checkpoint,deckAttributesReady:!missing,deckReady:this.deckVerified&&!!this.deck&&!missing&&(s?.status!=='duel'||this.boundSession===s.session),catalog:this.catalog};
   }
 }

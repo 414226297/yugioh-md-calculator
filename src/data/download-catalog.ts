@@ -1,4 +1,4 @@
-import {parseCatalog} from './catalog.js';
+import {isCardPassword,parseCatalog} from './catalog.js';
 import type {Card} from '../domain/model.js';
 
 export const catalogURL='https://ygomjson.untapped.gg/v1/latest/zh-cn/cards.json';
@@ -14,12 +14,24 @@ export function readCachedCatalog(raw:unknown){
   let damaged=false;
   for(const [key,card] of Object.entries(raw)){
     if(!card||!Number.isSafeInteger(card.id)||card.id<=0||String(card.id)!==key||
-       typeof card.name!=='string'||!['fusion','xyz','other'].includes(card.kind)||
+       typeof card.name!=='string'||!card.name.trim()||!['fusion','xyz','other'].includes(card.kind)||
        !Number.isInteger(card.value)||card.value<0||card.value>99){
       damaged=true;
       continue;
     }
-    cards[card.id]=card;
+    const invalidCategory=card.category!==undefined && !['monster','spell','trap'].includes(card.category);
+    const invalidFieldSpell=card.fieldSpell!==undefined && (card.category!=='spell' || typeof card.fieldSpell!=='boolean');
+    const invalidPassword=card.password!==undefined && !isCardPassword(card.password);
+    if(invalidCategory || invalidFieldSpell || invalidPassword){
+      const repaired={...card};
+      if(invalidCategory)delete repaired.category;
+      if(invalidFieldSpell)delete repaired.fieldSpell;
+      if(invalidPassword)delete repaired.password;
+      cards[card.id]=repaired;
+      damaged=true;
+    }else{
+      cards[card.id]=card;
+    }
   }
   return {cards,damaged};
 }

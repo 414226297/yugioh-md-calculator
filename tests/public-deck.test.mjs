@@ -420,3 +420,40 @@ test('text table recovery reparses cached proof, and Cue chain closure preserves
   const closure = [...rows, {chain: {type: 3, cardid: 21956, team: 0}}, draw()];
   assert.deepEqual(trace(closure, 1).hand.cards, [{id: 200, count: 1}]);
 });
+
+test('a top card is hidden until the tracker has processed the current observation', () => {
+  const store = new DuelStore(), base = cue();
+  const accept = (rows, hand, deckCount, timestamp) => {
+    const parsed = readActions(log(rows), 0, table);
+    store.accept({...scene(), timestamp, logLength:rows.length,
+      counts:{...scene().counts,opponentHand:hand},
+      publicHandObservation:{cards:[],changes:parsed.handChanges,drawState:{deckCount,window:parsed.normalDraw}}});
+    return store.view(timestamp);
+  };
+  assert.equal(accept(base, 4, 30, 1000).publicDeckTop, 200);
+  const phase = [...base, {label:'ShowTurn'}, {phase:0}];
+  assert.equal(accept(phase, 4, 29, 1100).publicDeckTop, null);
+  assert.deepEqual(accept(phase, 5, 29, 1200).publicHand.cards, [{id:200,count:1}]);
+
+  const next = [...phase, ...cue(300,400)];
+  assert.equal(accept(next, 5, 29, 2000).publicDeckTop, 400);
+  const reset = [...next, {chain:{type:1,cardid:999,team:0}}];
+  assert.equal(accept(reset, null, 29, 2100).publicDeckTop, null);
+  assert.equal(accept(reset, 5, 29, 2200).publicDeckTop, null);
+});
+
+test('clock rollback expires an unpaired count change without crediting a draw', () => {
+  const tracker=new PublicHandTracker();
+  const proof=[{key:'0:top',index:0,type:'deckTop',cardId:200}];
+  const update=(deckCount,now,window)=>tracker.update(
+    'clock',3,4,[],proof,now,true,[],{},true,{deckCount,window}
+  );
+  update(30,9000);
+  const window={turnIndex:1,index:2};
+  update(29,10000,window);
+  assert.equal(tracker.pending,true);
+  const events=update(29,1000,window);
+  assert.equal(tracker.pending,false);
+  assert.equal(tracker.knownDeckTop,null);
+  assert.equal(events.some(e=>e.type==='enter'),false);
+});

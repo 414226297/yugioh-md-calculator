@@ -238,3 +238,18 @@ test('long turn hand-to-grave action50 and hand-only uncertainty never erase an 
   assert.equal(t.setCards()[0].confirmedId,20237);
  }
 });
+
+test('stable vacancy ends the public identity of a backrow slot until fresh confirmation', () => {
+  const tracker = new PublicHandTracker();
+  const named = {key:'1:field',index:1,type:'fieldConfirm',slot:9,cardId:100};
+  update(tracker, 2, 1, [], [named], [9]);
+  tracker.update('a', 2, 1, [], [named], 100, false, [], catalog, false);
+  assert.equal(tracker.setCards()[0].confirmedId, 100);
+  update(tracker, 2, 1, [], [named], []);
+  assert.deepEqual(tracker.setCards(), []);
+  update(tracker, 2, 1, [], [named], [9]);
+  assert.deepEqual(tracker.setCards(), [{slot:9,candidates:[],unknownPossible:true}]);
+  const newName = {...named,key:'2:field',index:2,cardId:200};
+  update(tracker, 3, 1, [], [named, newName], [9]);
+  assert.equal(tracker.setCards()[0].confirmedId, 200);
+});

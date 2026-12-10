@@ -16,7 +16,7 @@ export type PublicHandEvent = { key:string; index:number } & (
 );
 // deckTop requires explicit public proof of the FINAL top position (not merely
 // an excavated card). deckReset covers shuffle, reorder and unknown deck moves.
-export interface HandChange {key:string;index:number;type:'enter'|'leave'|'handReveal'|'invalidate'|'fieldReveal'|'fieldLeave'|'fieldSet'|'fieldConfirm'|'deckTop'|'deckReset';scope?:'hand';cardId?:number;slot?:number;source?:'search'|'draw';drawKey?:string;normalSet?:boolean;normalDrawTurn?:number}
+export interface HandChange {key:string;index:number;type:'enter'|'leave'|'handReveal'|'invalidate'|'fieldReveal'|'fieldLeave'|'fieldSet'|'fieldConfirm'|'deckTop'|'deckReset';scope?:'hand';cardId?:number;slot?:number;source?:'search'|'draw';drawKey?:string;normalSet?:boolean;normalDrawTurn?:number;talentsReturn?:number}
 export interface SetCard {slot:number;candidates:number[];unknownPossible:boolean;confirmedId?:number;publicId?:number;origin?:string;searchedCandidates?:number[];positionChanged?:boolean}
 export interface PublicDrawState {deckCount:number;window?:{turnIndex:number;index:number}}
 export interface Snapshot {
@@ -36,7 +36,7 @@ export interface Snapshot {
   deckSelection?:DeckSelection|null;
   cachedPreparationDeck?:Deck;
   publicHandEvents?:PublicHandEvent[];
-  publicHandObservation?:{cards:number[];changes:HandChange[];drawState?:PublicDrawState};
+  publicHandObservation?:{cards:number[];changes:HandChange[];drawState?:PublicDrawState;talentsResolution?:number};
 }
 export interface Inventory { extra: Stock[]; banished: Stock[]; quality: Quality; reasons: string[] }
 export interface Plan { rank: number; level: number; targetKind: 'level' | 'rank'; target: number; returnRank: number; returnLevel: number; usesPrevious: boolean }

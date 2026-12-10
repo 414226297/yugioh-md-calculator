@@ -11,7 +11,17 @@ export class MemoryTransport {
   this.ready=new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>{reject(Error('Memory host startup timeout'));this.close();},5000);
    this.child.once('error',e=>{clearTimeout(timer);reject(e);this.fail(e);});
-   this.child.once('exit',()=>{clearTimeout(timer);const e=Error(stderr||'Memory host exited');reject(e);this.fail(e);});
+   // The close event waits for stderr, which can arrive after process exit.
+   this.child.once('close',()=>{
+    clearTimeout(timer);
+    const detail=stderr.trim();
+    const message=detail==='OpenProcess failed: 5'
+     ?'Windows 拒绝读取 MD（错误 5）。请退出游戏和助手，用同一个 Windows 账户正常启动 Steam 和 MD，再双击助手。'
+     :detail||'Memory host exited';
+    const error=Error(message);
+    reject(error);
+    this.fail(error);
+   });
    createInterface({input:this.child.stdout}).on('line',line=>{
     try{
      const value=JSON.parse(line);

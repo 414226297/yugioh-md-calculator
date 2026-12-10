@@ -1,26 +1,137 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readActions} from '../dist/reader/native-reader.js';
+import {readActions,readActionsIncremental} from '../dist/reader/native-reader.js';
 import {handChange,PublicHandTracker} from '../dist/reader/public-hand.js';
 import {publicHand} from '../dist/domain/public-hand.js';
 import {scene} from './fixtures/scenes.mjs';
 import {DuelStore} from '../dist/domain/store.js';
 import {handOverlayEntries} from '../dist/domain/overlay-layout.js';
 const ref=o=>({get:k=>o[k]});
-const list=a=>ref({_size:a.length,_items:{at:i=>a[i]}});
+const list=a=>ref({_size:a.length,_items:{at:i=>a[i],getBaseAddress:()=>65536}});
 const hidden=o=>({get:k=>{if(k==='dataint')throw Error('hidden source identity read');return o[k];}});
 const action=(code,from,to,bits=5,player=1)=>ref({datal:hidden({datatype:1,databyte0:from,databyte1:player}),datac:ref({datatype:3,databyte1:code}),datar:ref({datatype:to===null?0:1,databyte0:to,databyte1:player,boolbits:bits})});
 function log(rows){
- const base=[],names=[],actions=[],batches=[];
+ const base=[],names=[],actions=[],batches=[],chains=[];
  for(const row of rows){
   if(row.name!==undefined){base.push(ref({loglabel:'ShowCardName',dataindex:names.length}));names.push(ref({cardid:row.name,team:false}));}
+  else if(row.chain){base.push(ref({loglabel:'ShowChain',dataindex:chains.length}));chains.push(ref(row.chain));}
   else if(row.action){base.push(ref({loglabel:'ShowAction',dataindex:actions.length}));actions.push(row.action);}
   else if(row.batch){base.push(ref({loglabel:'CardMoveMulti',dataindex:batches.length}));batches.push(ref({actionDatas:list(row.batch)}));}
   else base.push(ref({loglabel:row.label??'SeparateLine',dataindex:0}));
  }
- return ref({m_LogBaseItemList:list(base),m_DataList_ShowCardName:list(names),m_DataList_ShowAction:list(actions),m_DataList_MoveMulti:list(batches),m_DataList_ShowChain:list([])});
+ return ref({m_LogBaseItemList:list(base),m_DataList_ShowCardName:list(names),m_DataList_ShowAction:list(actions),m_DataList_MoveMulti:list(batches),m_DataList_ShowChain:list(chains)});
 }
+
 const view=(events,count)=>publicHand({...scene(),logLength:100,counts:{...scene().counts,opponentHand:count},publicHandEvents:events});
+const talent = {chain:{type:1,cardid:15296,team:true}};
+
+test('our Triple Tactics Talent deducts only the named selection, including one copy of duplicates',()=>{
+ for(const myTeam of [0,1])for(const selected of [100,200]){
+  const opponent=1-myTeam;
+  const rows=[talent,{name:selected},{action:action(23,13,null,5,opponent)},
+   {batch:[action(33,13,15,5,opponent)]}];
+  const full=readActions(log(rows),myTeam);
+  assert.equal(full.handChanges.find(c=>c.type==='leave')?.cardId,selected);
+  let history=null;
+  for(let length=1;length<=rows.length;length++){
+   const partial=readActionsIncremental(log(rows.slice(0,length)),myTeam,'talent',history);
+   assert.deepEqual(partial.result,readActions(log(rows.slice(0,length)),myTeam));
+   history=partial.history;
+  }
+  const tracker=new PublicHandTracker();
+  tracker.update('talent',3,4,[100,100,200,300],[],1);
+  const events=tracker.update('talent',4,3,[],full.handChanges,2);
+  assert.deepEqual(view(events,3).cards,selected===100?[{id:100,count:1},{id:200,count:1},{id:300,count:1}]:[{id:100,count:2},{id:300,count:1}]);
+  assert.deepEqual(view(events,3).uncertainCards,[]);
+ }
+});
+
+test('a reveal, interrupted selection, ambiguous batch or different resolution cannot name a Talent return',()=>{
+ const pick={action:action(23,13,null)}, back={action:action(33,13,15)};
+ for(const rows of [
+  [talent,{name:200},{action:action(31,13,null)},back],
+  [talent,{name:200},pick,{label:'ShowTag'},back],
+  [talent,{name:200},pick,{label:'SeparateLine'},back],
+  [talent,{name:200},pick,{chain:{type:3}},back],
+  [talent,{name:200},pick,{name:300},pick,back],
+  [talent,{name:200},{batch:[pick.action,pick.action]},back],
+  [talent,{name:200},pick,{batch:[back.action,back.action]}],
+  [{chain:{...talent.chain,team:false}},{name:200},pick,back],
+  [{chain:{...talent.chain,type:0}},{name:200},pick,back],
+  [{chain:{...talent.chain,cardid:14907}},{name:200},pick,back],
+  [talent,pick,back],
+ ]){
+  const changes=readActions(log(rows),0).handChanges;
+  const leaves=changes.filter(c=>c.type==='leave');
+  assert.ok(leaves.length);
+  assert.ok(leaves.every(c=>c.cardId===undefined));
+ }
+ const named=readActions(log([talent,{name:200},pick,{name:300},back]),0);
+ assert.equal(named.handChanges.find(c=>c.type==='leave').cardId,300);
+});
+
+test('Talent return keeps the other cards across count-first and log-first frames',()=>{
+ const all=[100,100,200,300], remaining=[100,100,300];
+ for(const order of ['same','count-first','log-first','visible-count-first','visible-log-first']){
+  const rows=[talent,{name:200},{action:action(23,13,null)}];
+  // When the remaining hand itself stays visible there need not be a named selection.
+  if(order==='visible-count-first') rows.splice(1);
+  const returned=[...rows,{action:action(33,13,15)}],store=new DuelStore();
+  let tick=10;
+  const frame=(entries,count,cards)=>{
+   const data=readActions(log(entries),0);
+   store.accept({...scene(),timestamp:++tick,logLength:data.logLength,counts:{...scene().counts,opponentHand:count},
+    publicHandObservation:{cards,changes:data.handChanges,talentsResolution:data.talentsResolution}});
+   return store.view(tick);
+  };
+  frame(rows,4,all);
+  if(order==='count-first')frame(rows,3,[]);
+  if(order==='visible-count-first'){
+   assert.deepEqual(frame(rows,3,remaining).publicHand.uncertainCards,[]);
+   frame(rows,3,[]);
+  }
+  if(order==='log-first'||order==='visible-log-first')frame(returned,4,order==='log-first'?[]:all);
+  for(let i=0;i<2;i++){
+   const state=frame(returned,3,[]);
+   assert.deepEqual(state.publicHand.cards,[{id:100,count:2},{id:300,count:1}],order);
+   assert.deepEqual(state.publicHand.uncertainCards,[],order);
+   assert.ok(handOverlayEntries(state.publicHand,3).every(card=>!card.possible));
+  }
+ }
+});
+
+test('an anonymous Talent return preserves only provable copies, and a late named return repairs a count discrepancy',()=>{
+ for(const named of [false,true]){
+  const tracker=new PublicHandTracker(),start=[talent],all=[100,100,200,300];
+  const result=(rows,count,cards,now)=>{
+   const data=readActions(log(rows),0);
+   return tracker.update('talent-late',data.logLength,count,cards,data.handChanges,now,true,undefined,{},true,undefined,data.talentsResolution);
+  };
+  result(start,4,all,0);
+  result(start,3,[],100);
+  result(start,3,[],2000);
+  const rows=[...start,...(named?[{name:200}]:[]),{action:action(33,13,15)}];
+  const events=result(rows,3,[],2100);
+  assert.deepEqual(view(events,3).cards,named?[{id:100,count:2},{id:300,count:1}]:[{id:100,count:1}]);
+  assert.equal(view(events,3).uncertainCards.length,named?0:3);
+  assert.deepEqual(result(rows,3,[],2200),events);
+ }
+});
+
+
+test('a delayed hand count resolves the same logged Talent return after the animation timeout',()=>{
+ for(const visible of [[],[100,100,200,300]]){
+  const t=new PublicHandTracker(),changes=[{key:'3:0',index:3,type:'leave',cardId:200,talentsReturn:0}];
+  t.update('late-count',3,4,[100,100,200,300],[],0);
+  t.update('late-count',4,4,visible,changes,100);
+  t.update('late-count',4,4,visible,changes,2000);
+  t.update('late-count',4,4,[],changes,2200);
+  const final=t.update('late-count',4,3,[],changes,2500);
+  assert.deepEqual(view(final,3).cards,[{id:100,count:2},{id:300,count:1}]);
+  assert.deepEqual(view(final,3).uncertainCards,[]);
+  assert.deepEqual(t.update('late-count',4,3,[],changes,2600),final);
+ }
+});
 
 test('setting a hidden monster from four cards retains public hand candidates in overlays',()=>{
  for(const known of [[100,200],[100,100]]){

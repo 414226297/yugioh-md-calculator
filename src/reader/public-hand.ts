@@ -26,6 +26,46 @@ function publicCardName(name?:Ref):number|undefined {
   return Number.isInteger(id)&&id>0&&id<=65535?id:undefined;
 }
 
+export type TalentsSelection = {resolution:number;selectionSeen:boolean;selectedId?:number};
+type TalentsReturn = {resolution:number;selectedId?:number};
+
+/** Only our resolving Triple Tactics Talent can pair this public hand selection
+ * with the immediately following single return to the opponent's main deck. */
+export class TalentsHandLog {
+  state?:TalentsSelection;
+  constructor(private myTeam:number,previous?:TalentsSelection){
+    if(previous)this.state={...previous};
+  }
+  row(label:string,index:number,chain:Ref|undefined,items:(Ref|undefined)[],publicName?:Ref):TalentsReturn|undefined{
+    if(label==='ShowChain'){
+      this.state=undefined;
+      if(chain?.get('type')===1&&chain.get('cardid')===15296){
+        const team=chain.get('team');
+        if(team===true||team===this.myTeam)this.state={resolution:index,selectionSeen:false};
+      }
+      return;
+    }
+    const state=this.state;
+    if(!state)return;
+    const selectedId=state.selectedId;
+    delete state.selectedId;
+    if(label==='ShowCardName'||label==='ShowText'||label==='ShowTag'||label==='CardMoveMultiHeader')return;
+    if((label!=='ShowAction'&&label!=='CardMoveMulti')||items.length!==1||!items[0]){
+      this.state=undefined;return;
+    }
+    const action=items[0],left=action.get('datal'),center=action.get('datac'),right=action.get('datar');
+    if(left.get('datatype')!==1||center.get('datatype')!==3||left.get('databyte0')!==13||left.get('databyte1')!==1-this.myTeam)return;
+    if(center.get('databyte1')===23&&right.get('datatype')===0){
+      if(!state.selectionSeen)state.selectedId=publicCardName(publicName);
+      state.selectionSeen=true;
+    }
+    if(center.get('databyte1')===33&&right.get('datatype')===1&&right.get('databyte0')===15&&right.get('databyte1')===1-this.myTeam){
+      this.state=undefined;
+      return {resolution:state.resolution,selectedId};
+    }
+  }
+}
+
 /** A resolved hand-to-grave movement makes this individual card public, even
  * inside a multi-card fusion-material batch with no separate name rows.
  * Never call this for a hidden destination, deck card, or mere selection. */
@@ -37,7 +77,7 @@ function graveDepartureName(left:Ref):number|undefined {
 }
 
 /** Decode zone transitions once for all movement actions, independent of effects. */
-export function handChange(a:Ref,index:number,sub:number,myTeam:number,publicName?:Ref,priorDraw?:{key:string;action:Ref},effectActive=true):HandChange[]{
+export function handChange(a:Ref,index:number,sub:number,myTeam:number,publicName?:Ref,priorDraw?:{key:string;action:Ref},effectActive=true,talents?:TalentsReturn):HandChange[]{
   const l=a.get('datal'),m=a.get('datac'),r=a.get('datar'),key=`${index}:${sub}`;
   const action=m.get('databyte1'),from=l.get('databyte0'),player=l.get('databyte1');
   const rightType=r.get('datatype'),to=rightType===1?r.get('databyte0'):null;
@@ -82,12 +122,12 @@ export function handChange(a:Ref,index:number,sub:number,myTeam:number,publicNam
   if(stationary.has(action)&&!activationLeaves)return field;
   if(!moved)return [...field,{key,index,type:'invalidate',...scope}];
   if(leaves&&enters)return [...field,{key,index,type:'invalidate',...scope}];
-  const id=publicCardName(publicName)??(leaves&&to===16?graveDepartureName(l):undefined);
+  const id=publicCardName(publicName)??talents?.selectedId??(leaves&&to===16?graveDepartureName(l):undefined);
   // Ordinary vertical sets were observed with center flags 65/97; indented
   // effect movements use 81/113. A separator alone cannot prove a normal set.
   const flags=action===14?m.get('boolbits'):undefined;
   const normalSet=leaves&&action===14&&!effectActive&&(flags===65||flags===97)&&target===opponent&&to!>=7&&to!<=11;
-  return [...field,{key,index,type:leaves?'leave':'enter',...(id===undefined?{}:{cardId:id}),...(enters&&from===15&&action===26&&id!==undefined?{source:'search' as const}:{}),...(normalSet?{normalSet:true}:{}),...(leaves&&(action===13||action===14)&&target===opponent&&to!>=0&&to!<=11?{slot:to!}:{})}];
+  return [...field,{key,index,type:leaves?'leave':'enter',...(talents?{talentsReturn:talents.resolution}:{}),...(id===undefined?{}:{cardId:id}),...(enters&&from===15&&action===26&&id!==undefined?{source:'search' as const}:{}),...(normalSet?{normalSet:true}:{}),...(leaves&&(action===13||action===14)&&target===opponent&&to!>=0&&to!<=11?{slot:to!}:{})}];
 }
 /** Read only location/team/face flags, never the identity of a set card. */
 function backrowSlots(cards:Ref[],myTeam:number,faceUp:boolean):number[]{

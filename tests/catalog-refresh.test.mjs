@@ -46,3 +46,11 @@ test('missing identity detection includes local deck, public draws and remembere
   ])assert.equal(missingCatalogCards(cards,null,snapshot),true);
   assert.equal(missingCatalogCards({1:{id:1,name:'Incomplete'}},{main:{1:1},extra:{}},null),true);
 });
+
+test('a missing password triggers refresh without traversing later history', () => {
+  const bad={1:{name:'Card',category:'trap',password:-1}};
+  const deck={main:{1:1},extra:{}};
+  const snapshot={get moves(){throw Error('History scan after missing card');}};
+  assert.equal(missingCatalogCards(bad,deck,snapshot),true);
+  assert.equal(missingCatalogCards({},null,{publicHandObservation:{}}),false);
+});

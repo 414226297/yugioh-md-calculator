@@ -51,3 +51,21 @@ test('Chinese names are requested and preserved, old English caches require migr
  assert.equal(needsChineseCatalog({source:'https://ygomjson.untapped.gg/v1/24462996.5/zh-cn/cards.json',cards:{}}),false);
  assert.equal(needsChineseCatalog(null),true);
 });
+
+test('invalid optional cache fields trigger repair while the usable attributes survive', () => {
+  const base = {id:1,name:'Cached',kind:'other',value:0};
+  const badSpell = {...base,category:'spell',fieldSpell:'false',password:-1};
+  const badCategory = {...base,id:2,category:'unknown',fieldSpell:true,password:1234};
+  const good = {...base,id:3,category:'spell',fieldSpell:false,password:999999999};
+  const restored = readCachedCatalog({1:badSpell,2:badCategory,3:good});
+  assert.deepEqual(restored, {damaged:true,cards:{
+    1:{...base,category:'spell'},2:{...base,id:2,password:1234},3:good,
+  }});
+  assert.equal(badSpell.fieldSpell, 'false');
+});
+
+test('missing or malformed source card kind cannot be classified as a monster', () => {
+  for (const kind of [undefined, null, '13', -1, 2.5]) {
+    assert.throws(() => parseCatalog([{id:1,name:'Unknown',kind}]), /条目无效/);
+  }
+});

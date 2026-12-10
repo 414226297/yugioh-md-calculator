@@ -1,3 +1,4 @@
+import {isCardPassword} from './catalog.js';
 import type {Card,Deck,Snapshot} from '../domain/model.js';
 
 const hour=60*60*1000;
@@ -17,13 +18,21 @@ export class CatalogRefresh {
 
 /** Only inspect identities already supplied to the assistant, never hidden game data. */
 export function missingCatalogCards(cards:Record<number,Card>,deck:Deck|null,snapshot:Snapshot|null):boolean {
-  const ids:number[]=[];
-  for(const d of [deck,snapshot?.deck,snapshot?.cachedPreparationDeck])if(d)ids.push(...Object.keys(d.main).map(Number),...Object.keys(d.extra).map(Number));
-  ids.push(...(snapshot?.moves??[]).map(m=>m.cardId),...(snapshot?.publicHandObservation?.cards??[]));
-  for(const change of snapshot?.publicHandObservation?.changes??[])if(change.cardId)ids.push(change.cardId);
-  for(const event of snapshot?.publicHandEvents??[]){
-    if(event.type==='reveal')ids.push(...event.cards);
-    else if((event.type==='enter'||event.type==='leave')&&event.cardId)ids.push(event.cardId);
+  const missing=(id:number)=>{
+    const card=cards[id];
+    return id>0 && (!card?.name || !card.category || !isCardPassword(card.password));
+  };
+  for(const candidate of [deck,snapshot?.deck,snapshot?.cachedPreparationDeck]){
+    if(!candidate)continue;
+    for(const zone of [candidate.main,candidate.extra]){
+      if(Object.keys(zone).some(id=>missing(Number(id))))return true;
+    }
   }
-  return ids.some(id=>id>0&&(!cards[id]?.name||!cards[id]?.category||!cards[id]?.password));
+  const observation=snapshot?.publicHandObservation;
+  if(snapshot?.moves?.some(move=>missing(move.cardId)) || observation?.cards?.some(missing))return true;
+  if(observation?.changes?.some(change=>change.cardId!==undefined && missing(change.cardId)))return true;
+  return snapshot?.publicHandEvents?.some(event=>{
+    if(event.type==='reveal')return event.cards.some(missing);
+    return (event.type==='enter' || event.type==='leave') && event.cardId!==null && missing(event.cardId);
+  }) ?? false;
 }

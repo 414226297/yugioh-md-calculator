@@ -11,11 +11,20 @@ export class PublicHandTracker {
   private serial=0;
   pending=false;
   private pendingAt:number|null=null;
+  private waitForCounts(now:number){
+    this.pendingAt??=now;
+    const elapsed=now-this.pendingAt;
+    this.pending=elapsed>=0 && elapsed<1500;
+    return this.pending;
+  }
   private events:PublicHandEvent[]=[];
   private lastVisible='';
   private deckTop:number|undefined;
   get knownDeckTop(){return this.deckTop??null;}
   private deckCount:number|undefined;
+  // When the count falls first, a later return resolves that same change once.
+  private countedTalentsReturn?:{resolution:number;invalidateKey?:string};
+  private loggedTalentsReturn?:{count:number;logLength:number;events:PublicHandEvent[]};
   private drawnTurn=-1;
   private naturalDraws=new Map<number,string>();
   private sets=new Map<number,SetCard>();
@@ -96,8 +105,8 @@ export class PublicHandTracker {
     if(change.source==='draw'||change.source==='search')this.deckTop=undefined;
     this.events.push({key:`observed:${this.serial++}`,index:change.index,type:'enter',cardId:id??null,origin:change.key,...(change.source?{source:change.source}:{})});
   }
-  reset(){this.session='';this.cursor=0;this.count=0;this.prefix='';this.events=[];this.lastVisible='';this.deckTop=undefined;this.deckCount=undefined;this.drawnTurn=-1;this.naturalDraws.clear();this.sets.clear();this.setCounts.clear();this.setHistories.clear();this.pending=false;this.pendingAt=null;}
-  update(session:string,logLength:number,count:number,visible:number[],changes:HandChange[],_now:number,settled=true,slots?:number[],catalog:Record<number,Card>={},fieldSettled=settled,drawState?:PublicDrawState):PublicHandEvent[]{
+  reset(){this.session='';this.cursor=0;this.count=0;this.prefix='';this.events=[];this.lastVisible='';this.deckTop=undefined;this.deckCount=undefined;this.countedTalentsReturn=undefined;this.loggedTalentsReturn=undefined;this.drawnTurn=-1;this.naturalDraws.clear();this.sets.clear();this.setCounts.clear();this.setHistories.clear();this.pending=false;this.pendingAt=null;}
+  update(session:string,logLength:number,count:number,visible:number[],changes:HandChange[],now:number,settled=true,slots?:number[],catalog:Record<number,Card>={},fieldSettled=settled,drawState?:PublicDrawState,talentsResolution?:number):PublicHandEvent[]{
     const fresh=session!==this.session;
     if(fresh){this.reset();this.session=session;}
     const index=Math.max(0,logLength-1);
@@ -105,7 +114,32 @@ export class PublicHandTracker {
     const prior=changes.filter(c=>c.index<this.cursor);
     // Elapsed time alone does not invalidate a complete, unchanged log prefix.
     const broken=!fresh&&(logLength<this.cursor||JSON.stringify(prior)!==this.prefix);
-    const addedChanges=changes.filter(c=>c.index>=this.cursor);
+    const newChanges=changes.filter(c=>c.index>=this.cursor);
+    const handUpdates=newChanges.filter(c=>c.type==='enter'||c.type==='leave'||c.type==='invalidate'||c.type==='handReveal');
+    const returned=handUpdates.length===1&&handUpdates[0].type==='leave'&&handUpdates[0].talentsReturn!==undefined?handUpdates[0]:undefined;
+    const logged=this.loggedTalentsReturn;
+    if(logged&&(broken||logLength!==logged.logLength||count!==this.count)){
+      this.loggedTalentsReturn=undefined;
+      if(!broken&&logLength===logged.logLength&&count===logged.count){
+        // The return was already decoded before the display count caught up.
+        this.events=logged.events;this.count=count;this.lastVisible='';
+      }
+    }
+    const observed=this.countedTalentsReturn;
+    const countedReturn=!broken&&observed!==undefined&&returned!==undefined&&returned.talentsReturn===observed.resolution&&count===this.count;
+    if(countedReturn&&observed.invalidateKey){
+      // The count timed out before the return row. Replace that provisional
+      // invalidation with the actual departure. A newer full display wins.
+      const at=this.events.findIndex(event=>event.key===observed.invalidateKey);
+      if(at>=0){
+        const {key,index}=this.events[at];
+        this.events[at]={key,index,type:'leave',cardId:returned.cardId??null};
+      }
+    }
+    const addedChanges=countedReturn?newChanges.filter(c=>c!==returned):newChanges;
+    const countFirst=talentsResolution!==undefined&&handUpdates.length===0&&count===this.count-1;
+    const logFirst=returned!==undefined&&!countedReturn&&count===this.count;
+    if(broken||handUpdates.length||count!==this.count||talentsResolution!==observed?.resolution)this.countedTalentsReturn=undefined;
     const acknowledged=new Set<string>(),ackTurns=new Set<number>();
     if(!broken)for(const change of addedChanges){
       const turn=change.normalDrawTurn;
@@ -123,16 +157,16 @@ export class PublicHandTracker {
     const naturalDraw=eligible&&count===this.count+1&&deckCount===this.deckCount!-1;
     const drawRace=eligible&&(count===this.count+1&&deckCount===this.deckCount||count===this.count&&deckCount===this.deckCount!-1);
     if(drawRace){
-      this.pendingAt??=_now;
-      if(_now-this.pendingAt<1500){this.pending=true;return structuredClone(this.events);}
+      if(this.waitForCounts(now))return structuredClone(this.events);
       this.deckTop=undefined;
     }
     const expectedCount=this.count+additions.filter(c=>c.type==='enter').length-additions.filter(c=>c.type==='leave').length+(naturalDraw?1:0);
     // During a summon the count and public movement log can arrive on separate
     // frames. Do not commit the cursor or an irreversible invalidation mid-race.
-    if(!fresh&&!broken&&expectedCount!==count&&(visible.length!==count||count===0&&!settled)&&!addedChanges.some(c=>c.type==='invalidate')&&(!settled||this.pending)){
-      this.pendingAt??=_now;
-      if(_now-this.pendingAt<1500){this.pending=true;return this.events.map(e=>({...e}));}
+    const incompleteDisplay=visible.length!==count||count===0&&!settled;
+    if(!fresh&&!broken&&expectedCount!==count&&!addedChanges.some(c=>c.type==='invalidate')
+       &&(logFirst||incompleteDisplay&&(countFirst||!settled||this.pending))){
+      if(this.waitForCounts(now))return structuredClone(this.events);
     }
     this.pending=false;this.pendingAt=null;
     if(broken){
@@ -144,8 +178,6 @@ export class PublicHandTracker {
       append({type:'invalidate'});this.lastVisible='';
       this.sets.clear();
       this.setHistories.clear();this.setCounts.clear();
-    }
-    if(broken){
       // Reconstruct only explicit public field evidence, never past hand guesses.
       for(const change of changes){
         if(change.type==='invalidate'){if(change.scope!=='hand')this.sets.clear();}
@@ -239,7 +271,11 @@ export class PublicHandTracker {
         this.naturalDraws.set(window!.turnIndex,key);
         this.drawnTurn=window!.turnIndex;expected++;this.lastVisible='';
       }
-      if(expected!==count){append({type:'invalidate'});this.lastVisible='';this.deckTop=undefined;}
+      if(expected!==count){
+        if(logFirst)this.loggedTalentsReturn={count:expected,logLength,events:this.events.slice()};
+        append({type:'invalidate'});this.lastVisible='';this.deckTop=undefined;
+        if(countFirst)this.countedTalentsReturn={resolution:talentsResolution!,invalidateKey:this.events.at(-1)!.key};
+      }
     }
     if(!fresh&&deckCount!==this.deckCount&&!naturalDraw&&!addedChanges.some(c=>c.type==='deckTop'))this.deckTop=undefined;
     this.deckCount=deckCount;
@@ -261,25 +297,11 @@ export class PublicHandTracker {
           const candidates=[...new Set(displaced.flatMap(s=>s.candidates))];
           for(const slot of appeared)this.sets.set(slot,{slot,candidates,unknownPossible:true,positionChanged:true});
         }
+        // A confirmed vacancy ends this occupant's identity. Subsequent polls
+        // may only restore a name from new public evidence.
+        for(const card of displaced)this.sets.delete(card.slot);
       }
-      if(fieldSettled)for(const slot of this.sets.keys())if(slot>=7&&!slots.includes(slot))this.sets.delete(slot);
       for(const slot of slots)if(!this.sets.has(slot))this.sets.set(slot,{slot,candidates:[],unknownPossible:true});
-      // Hand-count races can discard inferred history, but cannot erase a name
-      // explicitly confirmed in the public field log. Replay zone lifetimes so
-      // a previous occupant's identity never leaks into a reused slot.
-      if(fieldSettled){
-        const explicit=new Map<number,number>();
-        for(const change of changes){
-          if(change.type==='invalidate'){if(change.scope!=='hand')explicit.clear();continue;}
-          if(change.slot===undefined)continue;
-          if(change.type==='fieldLeave'||change.type==='fieldReveal')explicit.delete(change.slot);
-          else if(change.type==='fieldSet'||change.type==='leave'){
-            explicit.delete(change.slot);
-            if(change.cardId!==undefined)explicit.set(change.slot,change.cardId);
-          }else if(change.type==='fieldConfirm'&&change.cardId!==undefined)explicit.set(change.slot,change.cardId);
-        }
-        for(const [slot,cardId] of explicit)if(slots.includes(slot)&&!this.sets.get(slot)?.positionChanged)this.recordField({key:'restore',index,type:'fieldConfirm',slot,cardId});
-      }
     }
     const origins=new Set([...this.sets.values()].map(s=>s.origin));
     for(const key of this.setHistories.keys())if(!origins.has(key)){this.setHistories.delete(key);this.setCounts.delete(key);}

@@ -226,7 +226,7 @@ app.whenReady().then(async()=>{
           else throw Error('悬浮窗开关无效');
           save('config.json',config);break;
         case 'dismissNotice':notice='';break;
-        case 'export':save('diagnostic.json',{time:new Date().toISOString(),app:'0.3.0',status:store.snapshot?.status,error:redactLocalPaths(store.error),logLength:store.snapshot?.logLength,inventoryQuality:store.view().inventory.quality,catalogCount:Object.keys(store.catalog).length});notice=`诊断已保存：${path.join(dataDir,'diagnostic.json')}`;break;
+        case 'export':save('diagnostic.json',{time:new Date().toISOString(),app:app.getVersion(),status:store.snapshot?.status,error:redactLocalPaths(store.error),logLength:store.snapshot?.logLength,inventoryQuality:store.view().inventory.quality,catalogCount:Object.keys(store.catalog).length});notice=`诊断已保存：${path.join(dataDir,'diagnostic.json')}`;break;
         default:throw Error('未知操作');
       }
       publish();return {ok:true};

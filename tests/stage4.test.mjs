@@ -32,3 +32,20 @@ test('stale, paused and uncertain numeric values suppress positive recommendatio
  const store=new DuelStore();store.deck=deck;store.catalog=catalog;const s=scene();store.accept(s);store.confirmDeck();assert.equal(store.view().result.status,'ready');
  assert.equal(store.view(s.timestamp+2100).result.status,'uncertain');store.paused=true;assert.equal(store.view().result.plans.length,0);
 });
+
+test('a future or invalid snapshot timestamp cannot enable a recommendation', () => {
+  const store = new DuelStore();
+  store.deck = deck;
+  store.catalog = catalog;
+  const sample = {...scene(),timestamp:3000};
+  store.accept(sample);
+  store.confirmDeck();
+  assert.equal(store.view(3000).result.status, 'ready');
+  assert.equal(store.view(2999).result.status, 'uncertain');
+  assert.equal(store.view(5000).stale, false);
+  assert.equal(store.view(5001).stale, true);
+  for (const timestamp of [NaN, Infinity]) {
+    store.accept({...sample,timestamp});
+    assert.equal(store.view(3000).stale, true);
+  }
+});

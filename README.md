@@ -4,9 +4,9 @@ Windows x64《游戏王 Master Duel》助手，提供联栗炮组合计算和对
 
 ## 下载
 
-**当前版本 v0.3.3** · [下载 Windows x64 单文件 EXE](https://github.com/414226297/yugioh-md-calculator/releases/latest/download/md-cannon-assistant-win-x64.exe) · [SHA-256 校验文件](https://github.com/414226297/yugioh-md-calculator/releases/latest/download/md-cannon-assistant-win-x64.exe.sha256) · [发行说明](https://github.com/414226297/yugioh-md-calculator/releases/latest)
+**当前版本 v0.3.4** · [下载 Windows x64 单文件 EXE](https://github.com/414226297/yugioh-md-calculator/releases/download/v0.3.4/md-cannon-assistant-win-x64.exe) · [SHA-256 校验文件](https://github.com/414226297/yugioh-md-calculator/releases/download/v0.3.4/md-cannon-assistant-win-x64.exe.sha256) · [发行说明](https://github.com/414226297/yugioh-md-calculator/releases/tag/v0.3.4)
 
-v0.3.3 新增「魂之仆从」公开结算的顶牌识别，修复中途启动时的公开手牌与盖放记录重建、卡库缓存异常，以及源码工作区改名后的启动器。
+v0.3.4 修复「三战之才」返回卡片后其余已确认手牌被降为候选的问题，改进手牌与盖牌变化、卡库更新以及 Windows 连接错误提示。
 
 ## 启动
 
@@ -15,6 +15,8 @@ v0.3.3 新增「魂之仆从」公开结算的顶牌识别，修复中途启动�
 启动后进入设置主界面。关闭主界面仅隐藏窗口，程序继续在托盘运行；点击托盘重新打开，从托盘菜单退出助手。重复启动会打开已有主界面。
 
 默认使用自有只读后端，无需 Untapped.gg。仅支持已适配的游戏版本，游戏更新后可能需要重新适配。
+
+若提示「Windows 拒绝读取 MD（错误 5）」，请从托盘退出助手并关闭游戏。用同一个 Windows 账户正常启动 Steam 和 MD，再双击助手。若曾在 Steam 或 MD 的兼容性设置中勾选「以管理员身份运行此程序」，取消后重新启动。
 
 ## 卡组准备
 
