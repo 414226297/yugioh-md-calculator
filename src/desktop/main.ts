@@ -9,7 +9,7 @@ import {DuelStore} from '../domain/store.js';import {validateDeck,type Snapshot}
 import {downloadCatalog,needsChineseCatalog,readCachedCatalog} from '../data/download-catalog.js';import {ReaderHost} from './reader-host.js';import {defaults,validateConfig,updateDisplayConfig,resolveModulePath,dataDirectory,redactLocalPaths} from './config.js';
 import {fetchCatalogResponse} from './catalog-fetch.js';
 import {CatalogRefresh,missingCatalogCards} from '../data/catalog-refresh.js';
-import {downloadCardDetail,type CardDetail} from '../data/card-detail.js';
+import {cachedCardDetail,downloadCardDetail,type CardDetail} from '../data/card-detail.js';
 import {resolveSelectedDeck} from '../domain/deck-cache.js';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const dataDir=dataDirectory(root,process.env.APPDATA??app.getPath('appData'),app.isPackaged,process.env.MD_TEST_MODE==='1');
@@ -94,7 +94,7 @@ async function updateCatalog(){
     const result=await downloadCatalog(fetchCatalogResponse);
     const added=Object.keys(result.cards).filter(id=>!store.catalog[+id]).length;
     const cards={...store.catalog,...result.cards},now=Date.now();
-    save('catalog.json',{reportStyleVersion:1,source:result.source,fetchedAt:now,cards});store.catalog=cards;
+    save('catalog.json',{reportStyleVersion:2,source:result.source,fetchedAt:now,cards});store.catalog=cards;
     catalogRefresh.finish(now,true);catalogMessage=`卡片资料已更新，共 ${Object.keys(cards).length} 张，新增 ${added} 张`;
   }catch(e){catalogRefresh.finish(Date.now(),false);catalogMessage=`属性更新失败，${Object.keys(store.catalog).length?'继续使用本地缓存':'需要联网重试'}：${String(e)}`;}
   finally{downloading=false;publish();}
@@ -111,7 +111,7 @@ app.whenReady().then(async()=>{
   const cached=read('catalog.json');
   const {cards,damaged}=readCachedCatalog(cached?.cards);
   store.catalog=cards;
-  catalogRefresh=new CatalogRefresh(cached?.fetchedAt??0,damaged||!Object.keys(cards).length||needsChineseCatalog(cached)||cached?.reportStyleVersion!==1||!Object.values(cards).some(c=>c.password&&c.category));
+  catalogRefresh=new CatalogRefresh(cached?.fetchedAt??0,damaged||!Object.keys(cards).length||needsChineseCatalog(cached)||cached?.reportStyleVersion!==2||!Object.values(cards).some(c=>c.password&&c.category));
   const area=screen.getPrimaryDisplay().workArea;
   win=new BrowserWindow({width:Math.min(config.width,area.width),height:Math.min(config.height,area.height),minWidth:300,minHeight:100,x:area.x+area.width-Math.min(config.width,area.width),y:area.y,frame:false,backgroundColor:'#1e2228',title:'MD助手 · 信息侧栏',show:false,alwaysOnTop:false,
     webPreferences:{preload:fileURLToPath(new URL('./preload.cjs',import.meta.url)),contextIsolation:true,nodeIntegration:false,sandbox:true}});
@@ -184,9 +184,10 @@ app.whenReady().then(async()=>{
       }
       const password=store.catalog[id]?.password;
       if(!password)throw Error('卡片编号映射尚未获取，请在设置中更新卡片属性后重试');
-      if(detailCache[id]?.password===password)return {ok:true,detail:detailCache[id]};
+      const cachedDetail=cachedCardDetail(detailCache,store.catalog,id,password);
+      if(cachedDetail)return {ok:true,detail:cachedDetail};
       let request=pendingDetails.get(id);
-      if(!request){request=downloadCardDetail(id,password,fetchCatalogResponse);pendingDetails.set(id,request);}
+      if(!request){request=downloadCardDetail(id,password,fetchCatalogResponse,store.catalog);pendingDetails.set(id,request);}
       try{const detail=await request;detailCache[id]=detail;save('card-details.json',detailCache);return {ok:true,detail};}
       finally{pendingDetails.delete(id);}
     }catch(e){return {ok:false,error:e instanceof Error?e.message:String(e)};}

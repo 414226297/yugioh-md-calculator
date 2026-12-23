@@ -4,11 +4,13 @@ Windows x64《游戏王 Master Duel》助手，提供联栗炮组合计算和对
 
 ## 下载
 
-**当前版本 v0.3.4** · [下载 Windows x64 单文件 EXE](https://github.com/414226297/yugioh-md-calculator/releases/download/v0.3.4/md-cannon-assistant-win-x64.exe) · [SHA-256 校验文件](https://github.com/414226297/yugioh-md-calculator/releases/download/v0.3.4/md-cannon-assistant-win-x64.exe.sha256) · [发行说明](https://github.com/414226297/yugioh-md-calculator/releases/tag/v0.3.4)
+**当前版本 v0.3.5** · [下载 Windows x64 单文件 EXE](https://github.com/414226297/yugioh-md-calculator/releases/download/v0.3.5/md-cannon-assistant-win-x64.exe) · [SHA-256 校验文件](https://github.com/414226297/yugioh-md-calculator/releases/download/v0.3.5/md-cannon-assistant-win-x64.exe.sha256) · [发行说明](https://github.com/414226297/yugioh-md-calculator/releases/tag/v0.3.5)
 
-v0.3.4 修复「三战之才」返回卡片后其余已确认手牌被降为候选的问题，改进手牌与盖牌变化、卡库更新以及 Windows 连接错误提示。
+v0.3.5 修复单文件解压后因目录被占用而启动失败的问题，改进「光与暗的战士 混沌士兵」等多编号卡、异画卡和先行收录卡的资料匹配。
 
 ## 启动
+
+升级时，先从系统托盘退出旧版，再双击新版 EXE。首次联网时助手会刷新旧版卡库，卡片效果与卡图在查看时按需加载。
 
 直接双击单文件 EXE，无需安装 Node.js、pnpm 或 Codex。首次启动会自动展开运行文件，后续复用缓存；请保留完整 EXE，不要从运行缓存中单独复制 Electron 程序。
 

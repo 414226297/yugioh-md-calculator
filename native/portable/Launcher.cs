@@ -28,6 +28,31 @@ internal static class Launcher {
    using (var icu = File.OpenRead(Path.Combine(root, "icudtl.dat"))) return Hash(icu) == IcuHash;
   } catch { return false; }
  }
+ // A scanner or another process may temporarily hold a file open after
+ // extraction. Retry only sharing, locking and access errors. Both paths
+ // are siblings on the same volume and the payload has already been checked.
+ static string Publish(string staging, string destination) {
+  for (int attempt = 0; ; attempt++) {
+   try {
+    if (Ready(destination)) return destination;
+    if (Directory.Exists(destination))
+     Directory.Move(destination, destination + ".old-" + Guid.NewGuid().ToString("N"));
+    Directory.Move(staging, destination);
+    return destination;
+   } catch (UnauthorizedAccessException) {
+    // Directory.Move can report access denied for an open handle.
+   } catch (IOException error) {
+    int code = error.HResult & 0xffff;
+    if (code != 5 && code != 32 && code != 33) throw;
+   }
+   if (attempt == 6) {
+    if (Ready(destination)) return destination;
+    if (Ready(staging)) return staging;
+    throw new IOException("运行文件被占用或无法访问，请退出助手后重试。");
+   }
+   Thread.Sleep(100 << attempt);
+  }
+ }
  static string Extract() {
   var cache = Environment.GetEnvironmentVariable("MD_PORTABLE_CACHE");
   if (String.IsNullOrEmpty(cache)) cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "md-cannon-assistant", "portable");
@@ -41,7 +66,12 @@ internal static class Launcher {
    if (!held) throw new IOException("Another copy is preparing MD助手. Please try again shortly.");
    try {
     if (Ready(destination)) return destination;
-    var staging = Path.Combine(cache, ".extract-" + Guid.NewGuid().ToString("N"));
+    // Reuse a verified fallback on subsequent launches, even if it is still
+    // locked. Never write into an incomplete directory from an earlier run.
+    var staging = Path.Combine(cache, PayloadHash + ".pending");
+    if (Ready(staging)) return Publish(staging, destination);
+    if (Directory.Exists(staging) || File.Exists(staging))
+     staging = Path.Combine(cache, ".extract-" + Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(staging);
     var prefix = Path.GetFullPath(staging) + Path.DirectorySeparatorChar;
     using (var payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("Payload.zip")) {
@@ -63,10 +93,7 @@ internal static class Launcher {
     }
     File.WriteAllText(Path.Combine(staging, ".complete"), PayloadHash);
     if (!Ready(staging)) throw new IOException("程序运行文件校验失败，请重新获取完整EXE。");
-    // Preserve a damaged/incomplete cache rather than removing running files.
-    if (Directory.Exists(destination)) Directory.Move(destination, destination + ".old-" + Guid.NewGuid().ToString("N"));
-    Directory.Move(staging, destination);
-    return destination;
+    return Publish(staging, destination);
    } finally { gate.ReleaseMutex(); }
   }
  }
