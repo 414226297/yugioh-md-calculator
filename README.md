@@ -4,9 +4,9 @@ Windows x64《游戏王 Master Duel》助手，提供联栗炮组合计算和对
 
 ## 下载
 
-**当前版本 v0.3.5** · [下载 Windows x64 单文件 EXE](https://github.com/414226297/yugioh-md-calculator/releases/download/v0.3.5/md-cannon-assistant-win-x64.exe) · [SHA-256 校验文件](https://github.com/414226297/yugioh-md-calculator/releases/download/v0.3.5/md-cannon-assistant-win-x64.exe.sha256) · [发行说明](https://github.com/414226297/yugioh-md-calculator/releases/tag/v0.3.5)
+**当前版本 v0.3.6** · [下载 Windows x64 单文件 EXE](https://github.com/414226297/yugioh-md-calculator/releases/download/v0.3.6/md-cannon-assistant-win-x64.exe) · [SHA-256 校验文件](https://github.com/414226297/yugioh-md-calculator/releases/download/v0.3.6/md-cannon-assistant-win-x64.exe.sha256) · [发行说明](https://github.com/414226297/yugioh-md-calculator/releases/tag/v0.3.6)
 
-v0.3.5 修复单文件解压后因目录被占用而启动失败的问题，改进「光与暗的战士 混沌士兵」等多编号卡、异画卡和先行收录卡的资料匹配。
+v0.3.6 改进异画卡的资料查询。主密码返回 404 时，助手会按卡库登记的替代密码重试，保留原卡图和身份校验。
 
 ## 启动
 

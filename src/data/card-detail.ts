@@ -43,10 +43,29 @@ export function parseCardDetail(raw:any,id:number,password:number,catalog:Catalo
   if(typeof name!=='string'||!name||raw.text.desc.length>30000||raw.text.types.length>2000)throw Error('卡片资料格式无效');
   return {id,password,name,types:raw.text.types,description:raw.text.desc,image:`https://cdn.233.momobako.com/ygopro/pics/${password}.jpg!half`,source:`https://ygocdb.com/card/${raw.id}`};
 }
+function* detailPasswords(id:number,password:number,catalog:Catalog){
+  yield password;
+  const card=catalog[id];
+  if(card?.id!==id||card.password!==password||!Array.isArray(card.alternatePasswords))return;
+  const seen=new Set([password]);
+  for(const alternate of card.alternatePasswords){
+    if(!isCardPassword(alternate)||seen.has(alternate))continue;
+    seen.add(alternate);
+    yield alternate;
+  }
+}
+
 export async function downloadCardDetail(id:number,password:number,fetcher:CatalogFetch,catalog:Catalog={}):Promise<CardDetail>{
   if(!Number.isInteger(id)||id<=0||!isCardPassword(password))throw Error('卡片编号无效，请更新卡片属性后重试');
-  const url=`https://ygocdb.com/api/v0/card/${password}`;
-  const response=await fetcher(url,{redirect:'manual',signal:AbortSignal.timeout(15000)});
-  if(!response.ok||response.url&&response.url!==url)throw Error('卡片资料暂时无法获取，请重试');
-  return parseCardDetail(await response.json(),id,password,catalog);
+  const signal=AbortSignal.timeout(15000);
+  for(const lookup of detailPasswords(id,password,catalog)){
+    const url=`https://ygocdb.com/api/v0/card/${lookup}`;
+    const response=await fetcher(url,{redirect:'manual',signal});
+    if(response.url&&response.url!==url)break;
+    if(response.status===404)continue;
+    if(!response.ok)break;
+    // Only the lookup changes. Validate and display the original MD print.
+    return parseCardDetail(await response.json(),id,password,catalog);
+  }
+  throw Error('卡片资料暂时无法获取，请重试');
 }

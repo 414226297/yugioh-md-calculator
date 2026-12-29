@@ -59,3 +59,96 @@ test('broken picture mappings use verified replacements until upstream changes',
  assert.deepEqual(input.map(c=>cards[c.id].password),[10000100,81480460,22984000]);
  assert.equal(parseCatalog([{id:3125,ydk_id:12345,name:'测试',kind:1}])[3125].password,12345);
 });
+
+const endpoint='https://ygocdb.com/api/v0/card/';
+const aleister={id:3409,name:'召唤师 阿莱斯特',kind:1,ydk_id:86120752,alt_ydk_ids:[86120751]};
+const prints=parseCatalog([aleister,{...aleister,id:12843}]);
+const canonical={cid:12843,id:86120751,text:{md_name:aleister.name,types:'怪兽',desc:'效果'}};
+const missing=()=>new Response(null,{status:404});
+
+test('a primary lookup returning a canonical ID succeeds without another request',async()=>{
+ const urls=[];
+ const detail=await downloadCardDetail(3409,86120752,async url=>{
+  urls.push(url);
+  return Response.json({...canonical,altart:86120752});
+ },prints);
+ assert.deepEqual(urls,[endpoint+86120752]);
+ assert.equal(detail.source,'https://ygocdb.com/card/86120751');
+});
+
+test('404 retries confirmed art with the original identity, image, cache key and shared deadline',async()=>{
+ const calls=[];
+ const detail=await downloadCardDetail(3409,86120752,async(url,options)=>{
+  calls.push({url,...options});
+  return calls.length===1?missing():Response.json(canonical);
+ },prints);
+ assert.deepEqual(calls.map(c=>c.url),[endpoint+86120752,endpoint+86120751]);
+ assert.ok(calls.every(c=>c.redirect==='manual'&&c.signal instanceof AbortSignal&&c.signal===calls[0].signal));
+ assert.equal(detail.id,3409);
+ assert.equal(detail.password,86120752);
+ assert.equal(detail.image,'https://cdn.233.momobako.com/ygopro/pics/86120752.jpg!half');
+ assert.equal(detail.source,'https://ygocdb.com/card/86120751');
+ assert.equal(cachedCardDetail({3409:detail},prints,3409,86120752),detail);
+});
+
+test('404 tries valid distinct passwords in catalog order and stops at first success',async()=>{
+ const urls=[];
+ const card={...prints[3409],alternatePasswords:[null,-1,0,0.5,1e9,'2',86120752,3,3,86120751,4]};
+ await downloadCardDetail(3409,86120752,async url=>{
+  urls.push(url);
+  return url===endpoint+86120751?Response.json(canonical):missing();
+ },{...prints,3409:card});
+ assert.deepEqual(urls,[endpoint+86120752,endpoint+3,endpoint+86120751]);
+});
+
+test('no guesses for the two v0.3.5 gaps, stale rows or malformed lists',async()=>{
+ const gaps=parseCatalog([
+  {id:3123,name:'邪心教典',kind:13,ydk_id:100461002,alt_ydk_ids:[]},
+  {id:3124,name:'向未来的希望－永望荣合',kind:14,ydk_id:100461003,alt_ydk_ids:[]}
+ ]);
+ for(const [id,password,catalog] of [
+  [3123,100461002,gaps],[3124,100461003,gaps],[3409,86120752,{}],
+  ...[{id:1},{password:1},{alternatePasswords:'123'}].map(change=>[3409,86120752,{3409:{...prints[3409],...change}}])
+ ]){
+  const urls=[];
+  await assert.rejects(downloadCardDetail(id,password,async url=>{urls.push(url);return missing();},catalog),/暂时无法获取/);
+  assert.deepEqual(urls,[endpoint+password]);
+ }
+});
+
+test('exhausted alternatives never restore an overridden broken art password',async()=>{
+ const catalog=parseCatalog([{id:4749,name:'左轮枪龙',kind:1,ydk_id:81480461,alt_ydk_ids:[81480460]}]);
+ const urls=[];
+ await assert.rejects(downloadCardDetail(4749,catalog[4749].password,async url=>{
+  urls.push(url);
+  return missing();
+ },catalog),/暂时无法获取/);
+ assert.deepEqual(urls,[endpoint+81480460]);
+ urls.length=0;
+ await assert.rejects(downloadCardDetail(3409,86120752,async url=>{
+  urls.push(url);
+  return missing();
+ },prints),/暂时无法获取/);
+ assert.deepEqual(urls,[endpoint+86120752,endpoint+86120751]);
+});
+
+test('only a 404 from the requested URL permits another lookup',async()=>{
+ const catalog={...prints,3409:{...prints[3409],alternatePasswords:[86120751,2]}};
+ for(const fail of [
+  ...[302,403,429,500].map(status=>()=>new Response(null,{status})),
+  ()=>({ok:false,status:404,url:'https://other.invalid/'}),
+  ()=>({ok:true,status:200,url:'https://other.invalid/',json:async()=>canonical}),
+  ()=>{throw Error('network');},()=>new Response('invalid'),
+  ()=>Response.json({...canonical,cid:9999}),()=>Response.json({...canonical,id:123}),
+  ()=>Response.json({...canonical,text:{}})
+ ]){
+  for(const after404 of [false,true]){
+   const urls=[];
+   await assert.rejects(downloadCardDetail(3409,86120752,async url=>{
+    urls.push(url);
+    return after404&&urls.length===1?missing():fail();
+   },catalog));
+   assert.deepEqual(urls,after404?[endpoint+86120752,endpoint+86120751]:[endpoint+86120752]);
+  }
+ }
+});
